@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; media-src blob:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gravador">
+<meta name="theme-color" content="#f5f5f7">
+<link rel="apple-touch-icon" href="icone.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Gravador</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #f5f5f7; color: #1d1d1f;
+  }
+  main {
+    display: flex; flex-direction: column; gap: 8px;
+    height: 100vh; height: 100dvh; max-width: 700px; margin: 0 auto;
+    padding: calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right))
+             calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+  }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button, select, input[type=text] {
+    min-height: 44px; border: 1px solid #d2d2d7; border-radius: 10px; background: #fff;
+  }
+  button { padding: 0 14px; font-size: 16px; touch-action: manipulation; }
+  button:active { background: #e8e8ed; }
+  button:disabled { opacity: .4; }
+  .linha { display: flex; gap: 8px; align-items: center; }
+  select, input[type=text] { flex: 1; min-width: 0; padding: 0 10px; font-size: 16px; }
+  .caixa {
+    flex: 1; min-height: 0; width: 100%; background: #ececef; border: 1px solid #d2d2d7;
+    border-radius: 12px; padding: 14px; line-height: 1.5;
+  }
+  #leitura {
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
+    white-space: pre-wrap; overflow-wrap: break-word;
+  }
+  #leitura.vazio { color: #6e6e73; }
+  textarea { resize: none; background: #fff !important; font-size: 17px; }
+  #velocidade { flex: 1; min-width: 0; accent-color: #0071e3; height: 44px; }
+  .rotulo { font-size: 13px; color: #6e6e73; }
+  .gravacao { background: #fff; border: 1px solid #d2d2d7; border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  #gravar { flex: 1; min-height: 56px; font-size: 19px; font-weight: 600; background: #d70015; border-color: #d70015; color: #fff; }
+  #gravar.gravando { background: #1d1d1f; border-color: #1d1d1f; }
+  #tempo { font-variant-numeric: tabular-nums; font-size: 22px; min-width: 74px; text-align: center; }
+  #salvarAudio { flex: 1; background: #0071e3; border-color: #0071e3; color: #fff; }
+  #salvarAudio:active { background: #005bb5; }
+  #ouvir { min-width: 110px; }
+  #aviso { margin: 0; font-size: 13px; color: #6e6e73; text-align: center; min-height: 17px; }
+  #aviso.alerta { color: #b3000f; }
+  @media (max-height: 500px) {
+    .rotulo { display: none; }
+    #gravar { min-height: 44px; }
+    .gravacao { padding: 6px; gap: 6px; flex-direction: row; flex-wrap: wrap; }
+    .gravacao .linha { flex: 1; }
+    #aviso { flex-basis: 100%; min-height: 0; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="linha" id="barraLer">
+    <select id="lista" aria-label="Textos salvos"></select>
+    <button id="novo" type="button">Novo</button>
+    <button id="editar" type="button">Editar</button>
+  </div>
+  <div class="linha" id="barraEditar" hidden>
+    <input type="text" id="titulo" placeholder="Nome do texto" aria-label="Nome do texto" autocomplete="off">
+    <button id="apagar" type="button">Apagar</button>
+    <button id="pronto" type="button"><b>Salvar</b></button>
+  </div>
+
+  <div id="leitura" class="caixa"></div>
+  <textarea id="corpo" class="caixa" placeholder="Cole ou digite a matéria aqui" aria-label="Texto" hidden></textarea>
+
+  <div class="linha" id="rolagem">
+    <button id="inicio" type="button" aria-label="Voltar ao começo do texto">⤒</button>
+    <button id="rolar" type="button" style="min-width:92px">Rolar</button>
+    <span class="rotulo">Lento</span>
+    <input type="range" id="velocidade" min="1" max="20" step="1" aria-label="Velocidade da rolagem">
+    <button id="menor" type="button" aria-label="Diminuir letra">A−</button>
+    <button id="maior" type="button" aria-label="Aumentar letra">A+</button>
+  </div>
+
+  <section class="gravacao" id="painel">
+    <div class="linha">
+      <span id="tempo">00:00</span>
+      <button id="gravar" type="button">● Gravar</button>
+    </div>
+    <div class="linha" id="depois" hidden>
+      <button id="ouvir" type="button">▶ Ouvir</button>
+      <button id="salvarAudio" type="button">Salvar / Compartilhar</button>
+    </div>
+    <p id="aviso" role="status"></p>
+  </section>
+  <audio id="som" playsinline></audio>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+/* ---------- Textos e ajustes (só neste aparelho) ---------- */
+const CHAVE = 'gravador.textos.v1';
+let dados = { textos: [], atual: null, velocidade: 6, letra: 22 };
+try { Object.assign(dados, JSON.parse(localStorage.getItem(CHAVE)) || {}); } catch (e) {}
+
+function guardar() {
+  try { localStorage.setItem(CHAVE, JSON.stringify(dados)); }
+  catch (e) { avisar('Não consegui salvar o texto neste aparelho.', true); }
+}
+function novoTexto() {
+  const t = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titulo: '', corpo: '' };
+  dados.textos.push(t);
+  dados.atual = t.id;
+  return t;
+}
+const textoAtual = () => dados.textos.find(t => t.id === dados.atual);
+const nomeDe = t => t.titulo.trim() || t.corpo.trim().split('\n')[0].slice(0, 30) || 'Sem nome';
+
+if (!dados.textos.length) novoTexto();
+if (!textoAtual()) dados.atual = dados.textos[0].id;
+
+function mostrarTexto() {
+  const lista = $('lista');
+  lista.textContent = '';
+  for (const t of dados.textos) lista.add(new Option(nomeDe(t), t.id, false, t.id === dados.atual));
+  const t = textoAtual();
+  const vazio = !t.corpo.trim();
+  $('leitura').textContent = vazio ? 'Toque em “Editar” para colar ou digitar a matéria.' : t.corpo;
+  $('leitura').classList.toggle('vazio', vazio);
+  $('leitura').scrollTop = 0;
+}
+function modoEdicao(sim) {
+  pararRolagem();
+  $('barraLer').hidden = $('leitura').hidden = $('rolagem').hidden = $('painel').hidden = sim;
+  $('barraEditar').hidden = $('corpo').hidden = !sim;
+  if (!sim) document.querySelector('main').style.height = '';
+  if (sim) { $('titulo').value = textoAtual().titulo; $('corpo').value = textoAtual().corpo; }
+  else mostrarTexto();
+}
+function anotarEdicao() {
+  const t = textoAtual();
+  t.titulo = $('titulo').value;
+  t.corpo = $('corpo').value;
+  guardar();
+}
+$('titulo').addEventListener('input', anotarEdicao);
+$('corpo').addEventListener('input', anotarEdicao);
+$('editar').onclick = () => modoEdicao(true);
+$('novo').onclick = () => { novoTexto(); guardar(); modoEdicao(true); };
+$('pronto').onclick = () => {
+  anotarEdicao();
+  const t = textoAtual();
+  // Texto totalmente vazio não fica na lista.
+  if (!t.titulo.trim() && !t.corpo.trim() && dados.textos.length > 1) remover(t);
+  modoEdicao(false);
+};
+function remover(t) {
+  dados.textos = dados.textos.filter(x => x !== t);
+  if (!dados.textos.length) novoTexto();
+  else dados.atual = dados.textos[dados.textos.length - 1].id;
+  guardar();
+}
+$('apagar').onclick = () => {
+  if (!confirm('Apagar o texto “' + nomeDe(textoAtual()) + '”?')) return;
+  remover(textoAtual());
+  modoEdicao(false);
+};
+$('lista').onchange = e => { pararRolagem(); dados.atual = e.target.value; guardar(); mostrarTexto(); };
+
+/* ---------- Tamanho da letra e rolagem ---------- */
+function aplicarLetra(passo) {
+  dados.letra = Math.min(44, Math.max(16, dados.letra + passo));
+  $('leitura').style.fontSize = dados.letra + 'px';
+  guardar();
+}
+$('menor').onclick = () => aplicarLetra(-2);
+$('maior').onclick = () => aplicarLetra(2);
+
+$('velocidade').value = dados.velocidade;
+$('velocidade').oninput = e => { dados.velocidade = Number(e.target.value); guardar(); };
+
+let quadro = null, antes = 0, posicao = 0, tocando = false;
+function passo(agora) {
+  const el = $('leitura');
+  const segundos = Math.min((agora - antes) / 1000, 0.1);
+  antes = agora;
+  // Se o dedo mexeu no texto, continua de onde ficou.
+  if (tocando || Math.abs(el.scrollTop - posicao) > 3) posicao = el.scrollTop;
+  if (!tocando) {
+    posicao += dados.velocidade * 5 * segundos;   // 5 a 100 pontos por segundo
+    el.scrollTop = posicao;
+  }
+  if (posicao >= el.scrollHeight - el.clientHeight - 1) { pararRolagem(); return; }
+  quadro = requestAnimationFrame(passo);
+}
+function iniciarRolagem() {
+  const el = $('leitura');
+  if (quadro !== null || el.scrollHeight - el.clientHeight < 2) return;
+  posicao = el.scrollTop;
+  antes = performance.now();
+  quadro = requestAnimationFrame(passo);
+  $('rolar').textContent = 'Pausar';
+  telaAcesa();
+}
+function pararRolagem() {
+  if (quadro !== null) cancelAnimationFrame(quadro);
+  quadro = null;
+  $('rolar').textContent = 'Rolar';
+  telaAcesa();
+}
+$('rolar').onclick = () => quadro === null ? iniciarRolagem() : pararRolagem();
+$('inicio').onclick = () => { $('leitura').scrollTop = 0; posicao = 0; };
+$('leitura').addEventListener('touchstart', () => { tocando = true; }, { passive: true });
+for (const fim of ['touchend', 'touchcancel'])
+  $('leitura').addEventListener(fim, () => { tocando = false; }, { passive: true });
+
+/* ---------- Tela acesa enquanto grava ou rola ---------- */
+let trava = null, pedindoTrava = false;
+async function telaAcesa() {
+  const precisa = () => gravando() || quadro !== null;
+  if (!navigator.wakeLock) return;
+  if (!precisa()) { if (trava) { const t = trava; trava = null; t.release().catch(() => {}); } return; }
+  if (trava || pedindoTrava || document.visibilityState !== 'visible') return;
+  pedindoTrava = true;
+  try {
+    const t = await navigator.wakeLock.request('screen');
+    if (!precisa()) t.release().catch(() => {});
+    else { trava = t; t.addEventListener('release', () => { if (trava === t) trava = null; }); }
+  } catch (e) {}
+  pedindoTrava = false;
+}
+
+/* ---------- Cópia de reserva da última gravação ---------- */
+let banco = null;
+function abrirBanco() {
+  return new Promise(ok => {
+    try {
+      const p = indexedDB.open('gravador', 1);
+      p.onupgradeneeded = () => {
+        p.result.createObjectStore('pedacos', { autoIncrement: true });
+        p.result.createObjectStore('info');
+      };
+      p.onsuccess = () => ok(p.result);
+      p.onerror = () => ok(null);
+    } catch (e) { ok(null); }
+  });
+}
+function noBanco(loja, modo, acao) {
+  return new Promise((ok, erro) => {
+    if (!banco) return ok(undefined);
+    const tr = banco.transaction(loja, modo);
+    const p = acao(tr.objectStore(loja));
+    tr.oncomplete = () => ok(p && p.result);
+    tr.onerror = tr.onabort = () => erro(tr.error);
+  });
+}
+function reservaFalhou() { avisar('Sem cópia de reserva: salve o áudio assim que parar.', true); }
+
+/* ---------- Gravação ---------- */
+let gravador = null, microfone = null, relogio = null, comecou = 0;
+let arquivo = null, endereco = null, info = null, ocupado = false;
+const som = $('som');
+const gravando = () => !!gravador && gravador.state !== 'inactive';
+const doisDigitos = n => String(n).padStart(2, '0');
+const comoTempo = s => doisDigitos(Math.floor(s / 60)) + ':' + doisDigitos(Math.floor(s % 60));
+
+function avisar(texto, alerta) {
+  $('aviso').textContent = texto;
+  $('aviso').classList.toggle('alerta', !!alerta);
+}
+function nomeDoArquivo(tipo) {
+  const d = new Date();
+  const data = d.getFullYear() + '-' + doisDigitos(d.getMonth() + 1) + '-' + doisDigitos(d.getDate())
+    + ' ' + doisDigitos(d.getHours()) + 'h' + doisDigitos(d.getMinutes()) + 'm' + doisDigitos(d.getSeconds());
+  const t = textoAtual();
+  const assunto = t.corpo || t.titulo ? ' - ' + nomeDe(t).replace(/[\\/:*?"<>|\s]+/g, ' ').trim().slice(0, 40) : '';
+  const ext = tipo.includes('mp4') ? 'm4a' : tipo.includes('ogg') ? 'ogg' : 'webm';
+  return 'Voz ' + data + assunto + '.' + ext;
+}
+function usarGravacao(pedacos) {
+  if (endereco) URL.revokeObjectURL(endereco);
+  const blob = new Blob(pedacos, { type: info.tipo });
+  arquivo = new File([blob], info.nome, { type: info.tipo.split(';')[0] });
+  endereco = URL.createObjectURL(blob);
+  som.src = endereco;
+  $('depois').hidden = false;
+}
+
+async function gravar() {
+  if (!navigator.mediaDevices || !window.MediaRecorder) {
+    avisar('Este navegador não permite gravar. Abra no Safari.', true);
+    return;
+  }
+  if (arquivo && info && !info.salvo &&
+      !confirm('A última gravação ainda não foi salva. Gravar por cima dela?')) return;
+  ocupado = true;
+  $('gravar').disabled = true;
+  som.pause();
+  try {
+    microfone = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true }
+    });
+    const tipo = ['audio/mp4', 'audio/webm', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported(t));
+    gravador = new MediaRecorder(microfone, tipo ? { mimeType: tipo, audioBitsPerSecond: 128000 } : {});
+  } catch (e) {
+    soltarMicrofone();
+    ocupado = false;
+    $('gravar').disabled = false;
+    avisar(e.name === 'NotAllowedError'
+      ? 'O microfone foi bloqueado. Libere nos Ajustes do iPhone e tente de novo.'
+      : 'Não consegui abrir o microfone.', true);
+    return;
+  }
+
+  const pedacos = [];
+  const tipo = gravador.mimeType || 'audio/mp4';
+  const esta = { tipo, nome: nomeDoArquivo(tipo), salvo: false, duracao: 0 };
+  let reserva = banco
+    ? Promise.all([noBanco('pedacos', 'readwrite', s => s.clear()),
+                   noBanco('info', 'readwrite', s => s.put(esta, 'ultima'))]).catch(reservaFalhou)
+    : Promise.resolve();
+
+  gravador.ondataavailable = e => {
+    if (!e.data || !e.data.size) return;
+    pedacos.push(e.data);
+    reserva = reserva.then(() => noBanco('pedacos', 'readwrite', s => s.add(e.data))).catch(reservaFalhou);
+  };
+  gravador.onstop = () => {
+    clearInterval(relogio);
+    soltarMicrofone();
+    pararRolagem();
+    $('gravar').classList.remove('gravando');
+    $('gravar').textContent = '● Gravar';
+    $('gravar').disabled = false;
+    ocupado = false;
+    travarTextos(false);
+    if (!pedacos.length) {
+      arquivo = null; $('depois').hidden = true;
+      avisar('A gravação saiu vazia. Tente de novo.', true);
+      return;
+    }
+    info = esta;
+    info.duracao = (Date.now() - comecou) / 1000;
+    usarGravacao(pedacos);
+    reserva = reserva.then(() => noBanco('info', 'readwrite', s => s.put(info, 'ultima'))).catch(reservaFalhou);
+    avisar('Gravado. Toque em “Salvar / Compartilhar” agora.');
+  };
+  gravador.onerror = () => { avisar('A gravação foi interrompida.', true); parar(); };
+  // Se o iPhone cortar o microfone (ligação, por exemplo), fecha o que já foi gravado.
+  microfone.getAudioTracks()[0].onended = parar;
+
+  gravador.start(1000);
+  comecou = Date.now();
+  $('tempo').textContent = '00:00';
+  relogio = setInterval(() => { $('tempo').textContent = comoTempo((Date.now() - comecou) / 1000); }, 250);
+  $('gravar').classList.add('gravando');
+  $('gravar').textContent = '■ Parar';
+  $('gravar').disabled = false;
+  $('depois').hidden = true;
+  travarTextos(true);
+  avisar('Gravando. Deixe a tela ligada e esta página aberta.');
+  iniciarRolagem();
+  telaAcesa();
+}
+function parar() { if (gravando()) { $('gravar').disabled = true; gravador.stop(); } }
+function soltarMicrofone() {
+  if (microfone) microfone.getTracks().forEach(t => t.stop());
+  microfone = null;
+}
+// Durante a gravação não dá para trocar nem editar o texto sem querer.
+function travarTextos(sim) { $('lista').disabled = $('novo').disabled = $('editar').disabled = sim; }
+
+$('gravar').onclick = () => { if (gravando()) parar(); else if (!ocupado) gravar(); };
+
+$('ouvir').onclick = () => {
+  if (som.paused) som.play().catch(() => avisar('Não consegui tocar a gravação.', true));
+  else som.pause();
+};
+som.onplay = () => { $('ouvir').textContent = '❚❚ Pausar'; };
+som.onpause = som.onended = () => { $('ouvir').textContent = '▶ Ouvir'; };
+
+async function marcarSalvo() {
+  info.salvo = true;
+  try { await noBanco('info', 'readwrite', s => s.put(info, 'ultima')); } catch (e) {}
+}
+$('salvarAudio').onclick = async () => {
+  if (!arquivo) return;
+  if (navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+    try {
+      await navigator.share({ files: [arquivo] });
+      await marcarSalvo();
+      avisar('Enviado. Confira se o arquivo apareceu no destino.');
+    } catch (e) {
+      if (e.name !== 'AbortError') baixar();
+    }
+  } else baixar();
+};
+function baixar() {
+  const a = document.createElement('a');
+  a.href = endereco;
+  a.download = arquivo.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  marcarSalvo();
+  avisar('Arquivo baixado. Confira na pasta Downloads.');
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') telaAcesa();
+  else if (gravando()) parar();   // melhor fechar a gravação do que perdê-la
+});
+window.addEventListener('beforeunload', e => { if (gravando()) e.preventDefault(); });
+
+/* Com o teclado aberto, a tela de edição encolhe para caber acima dele. */
+if (window.visualViewport) visualViewport.addEventListener('resize', () => {
+  const principal = document.querySelector('main');
+  const teclado = !$('corpo').hidden && visualViewport.scale < 1.01;
+  principal.style.height = teclado ? visualViewport.height + 'px' : '';
+  if (teclado) window.scrollTo(0, 0);
+});
+
+/* ---------- Início ---------- */
+aplicarLetra(0);
+mostrarTexto();
+(async () => {
+  $('gravar').disabled = true;
+  try {
+    banco = await abrirBanco();
+    const guardada = await noBanco('info', 'readonly', s => s.get('ultima'));
+    const pedacos = await noBanco('pedacos', 'readonly', s => s.getAll());
+    if (guardada && pedacos && pedacos.length) {
+      info = guardada;
+      usarGravacao(pedacos);
+      $('tempo').textContent = comoTempo(info.duracao || 0);
+      avisar(info.salvo ? 'Última gravação (já enviada).' : 'Há uma gravação ainda não salva.', !info.salvo);
+    }
+  } catch (e) {}
+  $('gravar').disabled = false;
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+})();
+</script>
+</body>
+</html>
