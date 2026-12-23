@@ -296,6 +296,39 @@ function usarGravacao(pedacos) {
   $('depois').hidden = false;
 }
 
+/* O microfone entra sem os filtros do iPhone, e por isso baixo.
+   Aqui a voz é nivelada e aumentada antes de ser gravada. */
+let audio = null;
+function ligarAjuste(ctx, entrada, saida) {
+  const grave = ctx.createBiquadFilter();
+  grave.type = 'highpass';
+  grave.frequency.value = 60;
+  const comprimir = (limiar, joelho, razao, ataque, solta) => {
+    const c = ctx.createDynamicsCompressor();
+    c.threshold.value = limiar; c.knee.value = joelho; c.ratio.value = razao;
+    c.attack.value = ataque; c.release.value = solta;
+    return c;
+  };
+  const nivelar = comprimir(-32, 6, 2.5, 0.008, 0.15);
+  const volume = ctx.createGain();
+  volume.gain.value = Math.pow(10, GANHO_DB / 20);
+  const limite = comprimir(-4, 0, 20, 0.001, 0.1);
+  entrada.connect(grave).connect(nivelar).connect(volume).connect(limite).connect(saida);
+}
+const GANHO_DB = 14;
+// Devolve o som já ajustado; se o aparelho não deixar, devolve o do microfone.
+async function somAjustado() {
+  if (!audio) return microfone;
+  try {
+    await Promise.race([audio.resume(), new Promise(ok => setTimeout(ok, 1000))]);
+    if (audio.state !== 'running') return microfone;
+    const saida = audio.createMediaStreamDestination();
+    saida.channelCount = 1;
+    ligarAjuste(audio, audio.createMediaStreamSource(microfone), saida);
+    return saida.stream;
+  } catch (e) { return microfone; }
+}
+
 async function gravar() {
   if (!navigator.mediaDevices || !window.MediaRecorder) {
     avisar('Este navegador não permite gravar. Abra no Safari.', true);
@@ -306,12 +339,18 @@ async function gravar() {
   ocupado = true;
   $('gravar').disabled = true;
   som.pause();
+  // Criado já no toque do botão, senão o iPhone não deixa ligar.
+  try {
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume().catch(() => {});
+  } catch (e) { audio = null; }
   try {
     microfone = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
     });
     const tipo = ['audio/mp4', 'audio/webm', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported(t));
-    gravador = new MediaRecorder(microfone, tipo ? { mimeType: tipo, audioBitsPerSecond: 192000 } : {});
+    const fonte = await somAjustado();
+    gravador = new MediaRecorder(fonte, tipo ? { mimeType: tipo, audioBitsPerSecond: 192000 } : {});
   } catch (e) {
     soltarMicrofone();
     ocupado = false;
@@ -376,6 +415,8 @@ function parar() { if (gravando()) { $('gravar').disabled = true; gravador.stop(
 function soltarMicrofone() {
   if (microfone) microfone.getTracks().forEach(t => t.stop());
   microfone = null;
+  if (audio) audio.close().catch(() => {});
+  audio = null;
 }
 // Durante a gravação não dá para trocar nem editar o texto sem querer.
 function travarTextos(sim) { $('lista').disabled = $('novo').disabled = $('editar').disabled = sim; }
