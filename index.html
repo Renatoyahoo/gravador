@@ -30,6 +30,7 @@
   button, select, input[type=text] {
     min-height: 44px; border: 1px solid #d2d2d7; border-radius: 10px; background: #fff;
   }
+  .linha button { flex-shrink: 0; }
   button { padding: 0 14px; font-size: 16px; touch-action: manipulation; }
   button:active { background: #e8e8ed; }
   button:disabled { opacity: .4; }
@@ -39,11 +40,18 @@
     flex: 1; min-height: 0; width: 100%; background: #ececef; border: 1px solid #d2d2d7;
     border-radius: 12px; padding: 14px; line-height: 1.5;
   }
-  #leitura {
+  .divisao { flex: 1; min-height: 0; display: flex; }
+  .divisao > .caixa { flex: 1 1 0; width: auto; min-width: 0; height: 100%; }
+  #divisa { flex: none; width: 22px; display: flex; align-items: center; justify-content: center; touch-action: none; cursor: col-resize; }
+  #divisa::before { content: ''; width: 6px; height: 56px; border-radius: 3px; background: #b4b4bb; }
+  main.dividido { max-width: 1100px; }
+  #verLetra.ligado { background: #0071e3; border-color: #0071e3; color: #fff; }
+  #leituraLetra { font-size: 17px; }
+  #leitura, #leituraLetra {
     overflow-y: auto; -webkit-overflow-scrolling: touch;
     white-space: pre-wrap; overflow-wrap: break-word;
   }
-  #leitura.vazio { color: #6e6e73; }
+  #leitura.vazio, #leituraLetra.vazio { color: #6e6e73; }
   textarea { resize: none; background: #fff !important; font-size: 17px; }
   #velocidade { flex: 1; min-width: 0; accent-color: #0071e3; height: 44px; }
   .rotulo { font-size: 13px; color: #6e6e73; }
@@ -71,6 +79,7 @@
     <select id="lista" aria-label="Textos salvos"></select>
     <button id="novo" type="button">Novo</button>
     <button id="editar" type="button">Editar</button>
+    <button id="verLetra" type="button" aria-pressed="false">Letra</button>
   </div>
   <div class="linha" id="barraEditar" hidden>
     <input type="text" id="titulo" placeholder="Nome do texto" aria-label="Nome do texto" autocomplete="off">
@@ -78,8 +87,13 @@
     <button id="pronto" type="button"><b>Salvar</b></button>
   </div>
 
-  <div id="leitura" class="caixa"></div>
-  <textarea id="corpo" class="caixa" placeholder="Cole ou digite a matéria aqui" aria-label="Texto" hidden></textarea>
+  <div class="divisao" id="divisao">
+    <div id="leitura" class="caixa"></div>
+    <textarea id="corpo" class="caixa" placeholder="Cole ou digite a matéria aqui" aria-label="Texto" hidden></textarea>
+    <div id="divisa" role="separator" aria-label="Arraste para ajustar a divisão" hidden></div>
+    <div id="leituraLetra" class="caixa" hidden></div>
+    <textarea id="corpoLetra" class="caixa" placeholder="Cole a letra original aqui" aria-label="Letra original" hidden></textarea>
+  </div>
 
   <div class="linha" id="rolagem">
     <button id="inicio" type="button" aria-label="Voltar ao começo do texto">⤒</button>
@@ -138,30 +152,70 @@ function mostrarTexto() {
   $('leitura').textContent = vazio ? 'Toque em “Editar” para colar ou digitar a matéria.' : t.corpo;
   $('leitura').classList.toggle('vazio', vazio);
   $('leitura').scrollTop = 0;
+  const letra = t.letraOriginal || '';
+  $('leituraLetra').textContent = letra.trim() ? letra : 'Toque em “Editar” para colar a letra original.';
+  $('leituraLetra').classList.toggle('vazio', !letra.trim());
+  $('leituraLetra').scrollTop = 0;
 }
+
+/* ---------- Caixa dividida: seu texto | letra original ---------- */
+function mostrarDivisao() {
+  const aberta = !!dados.dividida, editando = !$('corpo').hidden;
+  $('divisa').hidden = !aberta;
+  $('leituraLetra').hidden = !aberta || editando;
+  $('corpoLetra').hidden = !aberta || !editando;
+  $('verLetra').classList.toggle('ligado', aberta);
+  $('verLetra').setAttribute('aria-pressed', aberta);
+  document.querySelector('main').classList.toggle('dividido', aberta);
+  const f = aberta ? Math.min(0.8, Math.max(0.2, dados.fracao || 0.6)) : 1;
+  for (const id of ['leitura', 'corpo']) $(id).style.flexGrow = f;
+  for (const id of ['leituraLetra', 'corpoLetra']) $(id).style.flexGrow = 1 - f;
+}
+$('verLetra').onclick = () => { dados.dividida = !dados.dividida; guardar(); mostrarDivisao(); };
+let arrastando = false;
+$('divisa').addEventListener('pointerdown', e => {
+  arrastando = true;
+  $('divisa').setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+$('divisa').addEventListener('pointermove', e => {
+  if (!arrastando) return;
+  const r = $('divisao').getBoundingClientRect();
+  dados.fracao = Math.min(0.8, Math.max(0.2, (e.clientX - r.left - 11) / (r.width - 22)));
+  mostrarDivisao();
+});
+for (const fim of ['pointerup', 'pointercancel'])
+  $('divisa').addEventListener(fim, () => { if (arrastando) { arrastando = false; guardar(); } });
+
 function modoEdicao(sim) {
   pararRolagem();
   $('barraLer').hidden = $('leitura').hidden = $('rolagem').hidden = $('painel').hidden = sim;
   $('barraEditar').hidden = $('corpo').hidden = !sim;
   if (!sim) document.querySelector('main').style.height = '';
-  if (sim) { $('titulo').value = textoAtual().titulo; $('corpo').value = textoAtual().corpo; }
-  else mostrarTexto();
+  if (sim) {
+    $('titulo').value = textoAtual().titulo;
+    $('corpo').value = textoAtual().corpo;
+    $('corpoLetra').value = textoAtual().letraOriginal || '';
+  } else mostrarTexto();
+  mostrarDivisao();
 }
 function anotarEdicao() {
   const t = textoAtual();
   t.titulo = $('titulo').value;
   t.corpo = $('corpo').value;
+  t.letraOriginal = $('corpoLetra').value;
   guardar();
 }
 $('titulo').addEventListener('input', anotarEdicao);
 $('corpo').addEventListener('input', anotarEdicao);
+$('corpoLetra').addEventListener('input', anotarEdicao);
 $('editar').onclick = () => modoEdicao(true);
 $('novo').onclick = () => { novoTexto(); guardar(); modoEdicao(true); };
 $('pronto').onclick = () => {
   anotarEdicao();
   const t = textoAtual();
   // Texto totalmente vazio não fica na lista.
-  if (!t.titulo.trim() && !t.corpo.trim() && dados.textos.length > 1) remover(t);
+  if (!t.titulo.trim() && !t.corpo.trim() && !(t.letraOriginal || '').trim() && dados.textos.length > 1) remover(t);
   modoEdicao(false);
 };
 function remover(t) {
@@ -474,6 +528,7 @@ if (window.visualViewport) visualViewport.addEventListener('resize', () => {
 /* ---------- Início ---------- */
 aplicarLetra(0);
 mostrarTexto();
+mostrarDivisao();
 (async () => {
   $('gravar').disabled = true;
   try {
